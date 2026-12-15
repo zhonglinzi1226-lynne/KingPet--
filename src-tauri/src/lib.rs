@@ -11588,12 +11588,6 @@ pub fn run() {
                 set_pet_visible(&handle, false);
             }
 
-            // 防止 macOS WKWebView 在未获焦点时节流动画：轻量心跳唤醒前端渲染循环
-            std::thread::spawn(|| loop {
-                std::thread::sleep(Duration::from_secs(2));
-                crate::macos_window::eval_main_json_dispatch("__kingpetHeartbeat", "{}");
-            });
-
             if std::env::args().any(|a| a == "--demo") {
                 let demo_handle = handle.clone();
                 std::thread::spawn(move || {
