@@ -1,10 +1,7 @@
 name: KingPet Release
 
-# 独立版桌宠构建：推 tag (v*) 或手动触发，自动构建 macOS + Windows 并发布 Release。
-# 用法：
-#   1) 把本仓库 fork / 复制到你自己的 GitHub 账号
-#   2) 打 tag 并推送： git tag v1.0 && git push origin v1.0
-#   3) 或在 Actions 页面手动 Run workflow
+# 独立版桌宠构建：推 tag (v*) 或手动触发，自动构建 macOS(Universal) + Windows(x64) 并发布 Release。
+# 用法：git tag v1.0 && git push origin v1.0
 
 on:
   push:
@@ -26,20 +23,27 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Install Rust (Universal targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
       - name: Install frontend deps
         run: npm ci
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Build Tauri app (macOS universal)
-        run: npm run tauri build -- --target universal-apple-darwin
+      - name: Build Tauri app (macOS universal, app bundle only)
+        run: npm run tauri -- build --target universal-apple-darwin --bundles app
 
       - name: Package DMG + ZIP
         run: |
           mkdir -p out
-          cp src-tauri/target/universal-apple-darwin/release/bundle/macos/KingPet.app out/ 2>/dev/null || \
-            cp src-tauri/target/release/bundle/macos/KingPet.app out/
+          APP="src-tauri/target/universal-apple-darwin/release/bundle/macos/KingPet.app"
+          cp -R "$APP" out/
           cd out
           ln -s /Applications Applications
           hdiutil create -volname KingPet -srcfolder . -ov -format UDZO KingPet-macos-universal.dmg
@@ -61,16 +65,21 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Install frontend deps
-        run: npm ci
-
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Build Tauri app (Windows NSIS)
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install frontend deps
+        run: npm ci
+
+      - name: Build Tauri app (Windows NSIS installer)
         run: npm run tauri build
 
-      - name: Collect installers
+      - name: Collect installer
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
