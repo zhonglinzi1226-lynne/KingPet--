@@ -1,0 +1,100 @@
+name: KingPet Release
+
+# 独立版桌宠构建：推 tag (v*) 或手动触发，自动构建 macOS + Windows 并发布 Release。
+# 用法：
+#   1) 把本仓库 fork / 复制到你自己的 GitHub 账号
+#   2) 打 tag 并推送： git tag v1.0 && git push origin v1.0
+#   3) 或在 Actions 页面手动 Run workflow
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install frontend deps
+        run: npm ci
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build Tauri app (macOS universal)
+        run: npm run tauri build -- --target universal-apple-darwin
+
+      - name: Package DMG + ZIP
+        run: |
+          mkdir -p out
+          cp src-tauri/target/universal-apple-darwin/release/bundle/macos/KingPet.app out/ 2>/dev/null || \
+            cp src-tauri/target/release/bundle/macos/KingPet.app out/
+          cd out
+          ln -s /Applications Applications
+          hdiutil create -volname KingPet -srcfolder . -ov -format UDZO KingPet-macos-universal.dmg
+          ditto -c -k --sequesterRsrc --keepParent KingPet.app KingPet-macos-universal.zip
+          rm -rf Applications KingPet.app
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: out/*
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install frontend deps
+        run: npm ci
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build Tauri app (Windows NSIS)
+        run: npm run tauri build
+
+      - name: Collect installers
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Get-ChildItem -Path "src-tauri/target/release/bundle/nsis" -Filter "*.exe" |
+            Copy-Item -Destination out/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: out/*
+
+  release:
+    needs: [build-macos, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/**/*
+          generate_release_notes: true
+          draft: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
